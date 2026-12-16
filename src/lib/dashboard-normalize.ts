@@ -135,6 +135,8 @@ const CAPITALES_HOMONIMAS = new Set(
 const MUNICIPIO_ALIAS: Record<string, string> = {
   ciudadguadalupe: "Guadalupe",
   escobedo: "General Escobedo",
+  parral: "Hidalgo del Parral",
+  ciudaddelcarmen: "Carmen",
 };
 
 const NUEVO_LEON = [
@@ -153,6 +155,17 @@ const ESTADO_DE_MUNICIPIO: Record<string, string> = {
   tijuana: "Baja California",
   tecate: "Baja California",
   reynosa: "Tamaulipas",
+  ciudadjuarez: "Chihuahua",
+  chihuahua: "Chihuahua",
+  cuauhtemoc: "Chihuahua",
+  hidalgodelparral: "Chihuahua",
+  delicias: "Chihuahua",
+  camargo: "Chihuahua",
+  cuauhtemocdelicias: "Chihuahua",
+  campeche: "Campeche",
+  carmen: "Campeche",
+  colima: "Colima",
+  manzanillo: "Colima",
 };
 
 export function municipioYEstado(rawMunicipio: string, rawEstado: string): { municipio: string; estado: string } {

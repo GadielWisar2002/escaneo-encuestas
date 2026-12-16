@@ -222,6 +222,7 @@ export async function cargarDatosDashboard(): Promise<DatosDashboard> {
     }
   }
 
+  desambiguarMunicipios(encuestas, escenarios, resultados);
   unificarNombres(encuestas, escenarios, resultados);
   completarPartidoInterna(encuestas, escenarios, resultados);
   corregirPartidoEnCareos(encuestas, escenarios, resultados);
@@ -345,6 +346,49 @@ function ajustarA100<T extends { p: string; c: string; v: number | null; sent: b
   if (nIndecisos === 1 && resto <= 100)
     return filas.map((x) => (indeciso(x) ? { ...x, v: Math.round((100 - resto) * 10) / 10 } : x));
   return filas.map((x) => (x.v === null ? x : { ...x, v: Math.round((x.v / suma) * 1000) / 10 }));
+}
+
+// Municipios con el mismo nombre en varios estados ("Juárez" en Nuevo León y en Chihuahua, donde
+// se le conoce como Ciudad Juárez). Si la captura no dice el estado, se asigna al lugar cuyas otras
+// encuestas comparten más candidatos con ésta.
+const HOMONIMOS: Record<string, { estado: string; municipio: string }[]> = {
+  juarez: [
+    { estado: "Nuevo León", municipio: "Juárez" },
+    { estado: "Chihuahua", municipio: "Ciudad Juárez" },
+  ],
+};
+function desambiguarMunicipios(encuestas: EncuestaMeta[], escenarios: Escenario[], resultados: Resultado[]) {
+  const candidatosDe = new Map<number, Set<string>>();
+  for (const r of resultados) {
+    if (r.sent || !r.c) continue;
+    const e = escenarios[r.s].e;
+    const set = candidatosDe.get(e) ?? new Set<string>();
+    set.add(clave(r.c));
+    candidatosDe.set(e, set);
+  }
+  for (const [nombre, opciones] of Object.entries(HOMONIMOS)) {
+    const esOpcion = (e: EncuestaMeta, o: { estado: string; municipio: string }) =>
+      e.estado === o.estado && clave(e.municipio) === clave(o.municipio);
+    // Candidatos conocidos de cada opción, solo de capturas que ya decían el lugar sin ambigüedad.
+    const conocidos = opciones.map((o) => {
+      const set = new Set<string>();
+      encuestas.forEach((e, i) => {
+        if (e.modulo === "ALC" && esOpcion(e, o) && clave(e.municipio) !== nombre)
+          for (const c of candidatosDe.get(i) ?? []) set.add(c);
+      });
+      return set;
+    });
+    encuestas.forEach((e, i) => {
+      if (e.modulo !== "ALC" || clave(e.municipio) !== nombre) return;
+      const mios = [...(candidatosDe.get(i) ?? [])];
+      const puntos = conocidos.map((set) => mios.filter((c) => set.has(c)).length);
+      const mejor = puntos.indexOf(Math.max(...puntos));
+      if (puntos[mejor] > 0 && puntos.filter((p) => p === puntos[mejor]).length === 1) {
+        e.estado = opciones[mejor].estado;
+        e.municipio = opciones[mejor].municipio;
+      }
+    });
+  }
 }
 
 // Bando de un partido o coalición: Morena con PT y PVEM, PAN con PRI y PRD, MC, o el propio partido.
