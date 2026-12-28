@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { RespuestaScan, ResultadoApi } from "@/lib/api-types";
 import { esDuplicado } from "@/lib/api-types";
-import Revision from "@/components/Revision";
+import Revision, { type SubidoInfo } from "@/components/Revision";
 
 type ItemCola = {
   id: string;
@@ -24,6 +24,8 @@ export default function Home() {
   // masivo pueda procesar varias y el usuario las revise una por una después.
   const [resultados, setResultados] = useState<Record<string, ResultadoApi>>({});
   const [duplicados, setDuplicados] = useState<Record<string, DuplicadoInfo>>({});
+  // Imágenes ya subidas en esta sesión: al volver a ellas no se ofrece subirlas otra vez.
+  const [subidos, setSubidos] = useState<Record<string, SubidoInfo>>({});
   const [erroresPorItem, setErroresPorItem] = useState<Record<string, string>>({});
   const [escaneandoIds, setEscaneandoIds] = useState<string[]>([]);
   const [escaneandoTodo, setEscaneandoTodo] = useState(false);
@@ -268,7 +270,9 @@ export default function Home() {
                 {cola.map((item) => {
                   const estado = escaneandoIds.includes(item.id)
                     ? "escaneando"
-                    : resultados[item.id]
+                    : subidos[item.id]
+                      ? "subida"
+                      : resultados[item.id]
                       ? "lista"
                       : duplicados[item.id]
                         ? "duplicada"
@@ -285,6 +289,7 @@ export default function Home() {
                       <img src={item.previewUrl} alt={item.archivo.name} />
                       {estado === "escaneando" && <span className="cola-item-badge">…</span>}
                       {estado === "lista" && <span className="cola-item-badge">✓</span>}
+                      {estado === "subida" && <span className="cola-item-badge" title="Ya subida">↑</span>}
                       {estado === "duplicada" && <span className="cola-item-badge">!</span>}
                       {estado === "con-error" && <span className="cola-item-badge">✕</span>}
                     </div>
@@ -376,7 +381,15 @@ export default function Home() {
             </p>
           )}
 
-          {resultadoActivo && <Revision resultado={resultadoActivo} onSubido={siguienteEnCola} />}
+          {resultadoActivo && activo && (
+            <Revision
+              key={activo.id}
+              resultado={resultadoActivo}
+              onSubido={siguienteEnCola}
+              subidoPrevio={subidos[activo.id] ?? null}
+              onRegistrado={(info) => setSubidos((prev) => ({ ...prev, [activo.id]: info }))}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -16,21 +16,39 @@ function claseConfianza(c: Confianza): string {
   return "";
 }
 
-export default function Revision({ resultado, onSubido }: { resultado: ResultadoApi; onSubido?: () => void }) {
+export type SubidoInfo = { link: string; updatedRows: number; sheetTab: string };
+type RegistroPrevio = { fecha: string; encuestadora: string; destino: string; sheetLink: string | null; creadoEn: string };
+
+export default function Revision({
+  resultado,
+  onSubido,
+  subidoPrevio,
+  onRegistrado,
+}: {
+  resultado: ResultadoApi;
+  onSubido?: () => void;
+  // Si esta imagen ya se subió en esta sesión, la pantalla lo recuerda aunque se cambie de imagen.
+  subidoPrevio?: SubidoInfo | null;
+  onRegistrado?: (info: SubidoInfo) => void;
+}) {
   const [estado, setEstado] = useState<RevisionEstado>(() => estadoInicialDesdeExtraccion(resultado.datos));
   const [catalogos, setCatalogos] = useState<Catalogos | null>(null);
   const [errorCatalogos, setErrorCatalogos] = useState<string | null>(null);
   const [verJson, setVerJson] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
   const [errorSubida, setErrorSubida] = useState<string | null>(null);
-  const [subidoInfo, setSubidoInfo] = useState<{ link: string; updatedRows: number; sheetTab: string } | null>(null);
+  const [subidoInfo, setSubidoInfo] = useState<SubidoInfo | null>(subidoPrevio ?? null);
   const [avisoSupabase, setAvisoSupabase] = useState<string | null>(null);
+  const [yaRegistrada, setYaRegistrada] = useState<RegistroPrevio | null>(null);
 
   // Nueva imagen escaneada -> reinicia el estado editable.
   useEffect(() => {
     setEstado(estadoInicialDesdeExtraccion(resultado.datos));
-    setSubidoInfo(null);
+    setSubidoInfo(subidoPrevio ?? null);
     setErrorSubida(null);
+    setYaRegistrada(null);
+    setAvisoSupabase(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resultado]);
 
   // Carga catalogs.json una vez.
@@ -135,15 +153,18 @@ export default function Revision({ resultado, onSubido }: { resultado: Resultado
     !subiendo &&
     !subidoInfo;
 
-  async function confirmarYSubir() {
+  async function confirmarYSubir(forzar = false) {
     if (!filasConstruidas || !estado.destino) return;
     const confirmado = window.confirm(
-      `Se agregarán ${filasConstruidas.matriz.length} filas a la hoja ${destinoLabel(estado.destino)}. ¿Confirmas?`,
+      forzar
+        ? `Esta imagen ya se había subido. Se agregarán OTRA VEZ ${filasConstruidas.matriz.length} filas a la hoja ${destinoLabel(estado.destino)}. ¿Seguro?`
+        : `Se agregarán ${filasConstruidas.matriz.length} filas a la hoja ${destinoLabel(estado.destino)}. ¿Confirmas?`,
     );
     if (!confirmado) return;
     setSubiendo(true);
     setErrorSubida(null);
     setAvisoSupabase(null);
+    setYaRegistrada(null);
     try {
       const res = await fetch("/api/sheets/append", {
         method: "POST",
@@ -157,11 +178,18 @@ export default function Revision({ resultado, onSubido }: { resultado: Resultado
           encuestadora: estado.encuestadora,
           metodologia: estado.metodologia,
           ubicacion: estado.ubicacion,
+          forzar,
         }),
       });
       const json = await res.json();
+      if (res.status === 409 && json.duplicado) {
+        setYaRegistrada(json.registroPrevio);
+        return;
+      }
       if (!res.ok) throw new Error(json.error ?? `Error ${res.status}`);
-      setSubidoInfo({ link: json.link, updatedRows: json.updatedRows, sheetTab: json.sheetTab });
+      const info = { link: json.link, updatedRows: json.updatedRows, sheetTab: json.sheetTab };
+      setSubidoInfo(info);
+      onRegistrado?.(info);
       if (json.avisoSupabase) setAvisoSupabase(json.avisoSupabase);
     } catch (err) {
       setErrorSubida(err instanceof Error ? err.message : "Error desconocido al subir.");
@@ -422,6 +450,29 @@ export default function Revision({ resultado, onSubido }: { resultado: Resultado
       )}
 
       {errorSubida && <div className="alerta">{errorSubida}</div>}
+      {yaRegistrada && !subidoInfo && (
+        <div className="alerta">
+          Esta imagen ya se había subido
+          {yaRegistrada.creadoEn ? ` el ${new Date(yaRegistrada.creadoEn).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+          {yaRegistrada.encuestadora ? ` (${yaRegistrada.encuestadora}${yaRegistrada.fecha ? `, ${yaRegistrada.fecha}` : ""})` : ""}, así
+          que no se agregó otra vez a la hoja.{" "}
+          {yaRegistrada.sheetLink && (
+            <a href={yaRegistrada.sheetLink} target="_blank" rel="noreferrer">
+              Ver dónde quedó
+            </a>
+          )}
+          <div className="fila" style={{ marginTop: 8 }}>
+            {onSubido && (
+              <button className="btn-primario" onClick={onSubido}>
+                Siguiente imagen
+              </button>
+            )}
+            <button className="btn-secundario" onClick={() => confirmarYSubir(true)} disabled={subiendo}>
+              Subir de todos modos
+            </button>
+          </div>
+        </div>
+      )}
 
       {subidoInfo ? (
         <div style={{ marginTop: 16 }}>
@@ -454,7 +505,7 @@ export default function Revision({ resultado, onSubido }: { resultado: Resultado
                     ? "Confirma los valores nuevos"
                     : undefined
             }
-            onClick={confirmarYSubir}
+            onClick={() => confirmarYSubir()}
           >
             {subiendo ? "Subiendo…" : `Confirmar y subir (${filasConstruidas?.matriz.length ?? 0} filas)`}
           </button>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import destinationsConfig from "../../../../../destinations.json";
 import { validarEncabezados, appendFilas, linkAHoja, ErrorSheets } from "@/lib/sheets";
-import { registrarEncuesta } from "@/lib/supabase";
+import { buscarPorHash, registrarEncuesta } from "@/lib/supabase";
 
 type DestinoConfig = { sheetTab: string; locationField: string; writeRange: string; columns: string[] };
 const destinations = destinationsConfig as Record<string, DestinoConfig>;
@@ -15,6 +15,7 @@ type Body = {
   encuestadora?: string;
   metodologia?: string;
   ubicacion?: string;
+  forzar?: boolean; // subir aunque la imagen ya esté registrada
 };
 
 export async function POST(req: NextRequest) {
@@ -49,6 +50,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Alguna fila no tiene el número correcto de columnas." }, { status: 400 });
   }
 
+  // Antes de tocar el Sheet: si esta misma imagen ya se subió, no se vuelve a agregar a la hoja
+  // (pasaba al regresar a una imagen ya subida o al tener la misma imagen dos veces en la cola).
+  if (body.hash && !body.forzar) {
+    try {
+      const previo = await buscarPorHash(body.hash);
+      if (previo) {
+        return NextResponse.json(
+          {
+            duplicado: true,
+            error: "Esta imagen ya se había subido; no se agregó otra vez a la hoja.",
+            registroPrevio: {
+              fecha: previo.fecha,
+              encuestadora: previo.encuestadora,
+              destino: previo.destino,
+              sheetLink: previo.sheet_link,
+              creadoEn: previo.creado_en,
+            },
+          },
+          { status: 409 },
+        );
+      }
+    } catch (err) {
+      // Best-effort, igual que en /api/scan: si Supabase falla no se bloquea la subida.
+      console.error("No se pudo verificar duplicados en Supabase antes de subir:", err);
+    }
+  }
+
   try {
     await validarEncabezados(cfg.sheetTab, columnasEsperadas);
     const { updatedRange, updatedRows, gid } = await appendFilas(cfg.sheetTab, body.matriz);
@@ -75,7 +103,10 @@ export async function POST(req: NextRequest) {
         // un fallo en el respaldo/duplicados de Supabase no debe tumbar la
         // subida, pero sí avisarse.
         console.error("No se pudo guardar el respaldo en Supabase:", err);
-        avisoSupabase = "Se subió a Google Sheets, pero no se pudo guardar el respaldo en Supabase.";
+        const yaExistia = (err as { code?: string })?.code === "23505";
+        avisoSupabase = yaExistia
+          ? "Se subió a Google Sheets. Esta imagen ya tenía su respaldo en Supabase, así que no se duplicó ahí; revisa que las filas no hayan quedado repetidas en la hoja."
+          : "Se subió a Google Sheets, pero no se pudo guardar el respaldo en Supabase.";
       }
     }
 

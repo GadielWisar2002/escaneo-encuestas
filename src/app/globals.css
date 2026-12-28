@@ -145,6 +145,11 @@ h3 {
   border-color: #12b76a;
 }
 
+.cola-item.subida {
+  border-color: var(--accent);
+  opacity: 0.55;
+}
+
 .cola-item.duplicada {
   border-color: var(--media-border);
 }
